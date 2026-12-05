@@ -121,14 +121,22 @@ if container_exists; then
 fi
 
 echo "==> Запускаю новый контейнер ${CONTAINER}..."
-# Не используем --network host: на Docker Desktop (macOS/Windows) он не пробрасывает
-# порты на localhost хоста; -p 6080/5900 работает везде.
+# На Linux используем --network host: порты доступны напрямую, DNS работает корректно.
+# На macOS/Windows Docker Desktop не поддерживает host network — используем -p.
+if [ "$(uname -s)" = "Linux" ]; then
+  NETWORK_ARGS="--network host"
+  PORT_ARGS=""
+else
+  NETWORK_ARGS=""
+  PORT_ARGS="-p 5900:5900 -p 6080:6080"
+fi
+
 if $USE_GPU; then
   docker run -d \
     --name "$CONTAINER" \
     --ipc=host \
-    -p 5900:5900 \
-    -p 6080:6080 \
+    $PORT_ARGS \
+    $NETWORK_ARGS \
     --gpus all \
     -e NVIDIA_DRIVER_CAPABILITIES=all \
     -v "$PROJECT_DIR":"$WORKDIR" \
@@ -137,8 +145,8 @@ else
   docker run -d \
     --name "$CONTAINER" \
     --ipc=host \
-    -p 5900:5900 \
-    -p 6080:6080 \
+    $PORT_ARGS \
+    $NETWORK_ARGS \
     -v "$PROJECT_DIR":"$WORKDIR" \
     "$IMAGE"
 fi
