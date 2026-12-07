@@ -21,11 +21,17 @@
 ```bash
 python3 panda_teleop.py
 python3 train.py --exp_name lr2_baseline
+python3 train.py --exp_name lr2_envs_2048 --num_envs 2048
 python3 train.py --exp_name lr2_trial --num_envs 2048 --max_iters 500
 python3 train.py --exp_name lr2_gripper --reward_scale gripper_box=8
 python3 train.py --exp_name lr2_box_strong --reward_scale box_target=40
+python3 train.py --exp_name lr2_qpos_strong --reward_scale robot_target_qpos=30
 python3 train.py --exp_name lr2_box_zero --reward_scale box_target=0
 ```
+
+Для сравнения с `lr2_baseline` используйте тот же тип устройства и одинаковое
+число итераций. Сравните итоговые чекпоинты на десяти эпизодах при одинаковом
+`--seed`, отдельно записывая захваты и доставки.
 
 | Настройка | Значение по умолчанию | Как изменить |
 | --- | --- | --- |
