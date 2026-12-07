@@ -1,54 +1,62 @@
-# Physical AI · PandaPickCube
+# PandaPickCube · Лабораторная работа № 2
 
-Обучение манипулятора Franka Panda захвату и перемещению куба в симуляции MuJoCo. Проект объединяет практику работы с симулятором, обучение политики методом PPO и эксперименты с её устойчивостью к изменению условий.
+Исследование настроек обучения PPO для манипулятора Franka Emika Panda в MuJoCo.
 
-## Основа проекта
+## Запуск среды и обучения
 
-- [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground) — среда `PandaPickCube` и инструменты для обучения в симуляции.
-- [RSL-RL](https://github.com/leggedrobotics/rsl_rl) — реализация обучения политики с подкреплением; в проекте используется PPO.
-- [MuJoCo](https://github.com/google-deepmind/mujoco) — физический симулятор.
-
-Скрипт инференса рассчитывает награду, число захватов и долю успешных эпизодов: захватом считается подъём куба выше 0,2 м, успехом — расстояние от куба до цели в конце эпизода менее 0,05 м.
-
-## Запуск
-
-Для запуска нужен Docker. Скрипт автоматически выбирает GPU- или CPU-образ; для GPU необходимы NVIDIA GPU, драйвер и NVIDIA Container Toolkit.
+Выполните из Bash (например, в WSL) с доступом к Docker:
 
 ```bash
-./scripts/run_container.sh        # автоматический выбор
+./scripts/run_container.sh        # автоматический выбор GPU или CPU
 ./scripts/run_container.sh --cpu  # принудительно CPU
 ./scripts/run_container.sh --gpu  # принудительно NVIDIA GPU
 ```
 
-Скрипт собирает образ при необходимости, запускает контейнер и открывает в нём терминал. Визуализация доступна через [noVNC](http://localhost:6080/vnc.html). Для удалённой машины потребуется SSH-туннель к порту 6080. Обучение на CPU может быть медленным; альтернатива — GPU-машина или [train.ipynb](train.ipynb) в Google Colab.
+Для GPU нужны драйвер NVIDIA и NVIDIA Container Toolkit. Графический интерфейс
+доступен через [noVNC](http://localhost:6080/vnc.html). Для запуска вне контейнера
+в Google Colab предусмотрен [ноутбук базового обучения](train.ipynb).
 
 В терминале контейнера:
 
 ```bash
-# Обучение; результаты сохраняются в logs/my_run/
-python3 train.py --exp_name my_run --max_iters 1001
-
-# Просмотр обученной политики через noVNC
-python3 inference.py --checkpoint logs/my_run/model_1000.pt
-
-# Запись видео и проверка устойчивости к шуму наблюдений
-python3 inference.py --checkpoint logs/my_run/model_1000.pt \
-  --episodes 10 --obs_noise 0.05 --record logs/my_run/noise.mp4
+python3 panda_teleop.py
+python3 train.py --exp_name lr2_baseline
+python3 train.py --exp_name lr2_envs_2048 --num_envs 2048
+python3 train.py --exp_name lr2_box_strong --reward_scale box_target=40
+python3 train.py --exp_name lr2_qpos_strong --reward_scale robot_target_qpos=30
+python3 train.py --exp_name lr2_box_zero --reward_scale box_target=0
 ```
 
-Число параллельных сред выбирается автоматически: 4096 для CUDA и 64 для CPU/MPS. Его можно задать вручную флагом `--num_envs`.
+| Настройка | Значение по умолчанию | Как изменить |
+| --- | --- | --- |
+| Число параллельных сред | 4096 на CUDA, 64 на CPU/MPS | `--num_envs 2048` |
+| Число итераций PPO | 1001 | `--max_iters 500` |
+| Начальная скорость обучения PPO | 0.001 | `--learning_rate 0.0005` |
+| Вес сближения захвата с кубом | 4.0 в Playground 0.1.0 | `--reward_scale gripper_box=8` |
 
-Тесты в контейнере запускаются командой `python3 -m pytest -q`; тест обучения выполняет короткий тренировочный запуск и может занять время.
+Флаг `--reward_scale` можно повторить для разных компонент. В каталоге
+`logs/<имя запуска>/` сохраняются чекпоинты, параметры PPO в `config.json` и
+настройки запуска, включая фактические веса награды, в `run_settings.json`.
+При продолжении обучения через `--resume` параметры среды задаются флагами
+текущего запуска.
 
-Чекпоинты моделей не включены в репозиторий: для инференса сначала обучите модель или предоставьте собственный файл `model_N.pt`. Положение куба при инференсе можно задать флагами `--cube_x` и `--cube_y`; без них используется положение, выбранное средой. Для остановки контейнера предусмотрен `./scripts/kill_container.sh`.
+## Проверка обученной политики
 
-## Структура
+Команды ниже используют один и тот же чекпоинт. Укажите его фактический путь.
 
-| Путь | Назначение |
-| --- | --- |
-| [config.py](config.py) | Общая конфигурация среды и сетей политики и критика. |
-| [train.py](train.py) · [train.ipynb](train.ipynb) | Обучение в контейнере и вариант для Colab. |
-| [inference.py](inference.py) | Просмотр, запись видео и оценка политики. |
-| [environment/](environment/) · [scripts/](scripts/) | Docker-образы и управление контейнером. |
-| [educational_outcomes.md](educational_outcomes.md) | Образовательные результаты практики. |
-| [tests/](tests/) | Тесты среды и обучения. |
+```bash
+CHECKPOINT=logs/lr2_baseline/model_1000.pt
+python3 inference.py --checkpoint "$CHECKPOINT" --episodes 10 --record logs/lr2_baseline/nominal.mp4
+python3 inference.py --checkpoint "$CHECKPOINT" --episodes 10 --cube_x 0.44 --cube_y 0.22 --record logs/lr2_baseline/offset.mp4
+python3 inference.py --checkpoint "$CHECKPOINT" --episodes 10 --obs_noise 0.024 --record logs/lr2_baseline/noise.mp4
+```
+
+В консоли `inference.py` показатель захвата соответствует подъёму куба выше
+0,20 м, а `success rate` — расстоянию до цели менее 0,05 м в конце эпизода.
+Средняя награда при проверке рассчитывается с весами среды по умолчанию.
+
+## Проверка кода
+
+В контейнере тесты запускаются командой `python3 -m pytest -q`.
+В набор входит короткий запуск обучения. Контейнер останавливается командой
+`./scripts/kill_container.sh` из терминала хоста.
