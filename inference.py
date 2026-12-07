@@ -52,7 +52,16 @@ def parse_args() -> argparse.Namespace:
                         help="Стандартное отклонение гауссовского шума, "
                              "добавляемого к наблюдениям на каждом шаге "
                              "(имитация шума сенсоров; по умолчанию 0.0 — без шума)")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.episodes <= 0:
+        parser.error("--episodes должен быть положительным числом")
+    if not np.isfinite(args.obs_noise) or args.obs_noise < 0:
+        parser.error("--obs_noise должен быть конечным неотрицательным числом")
+    for name in ("cube_x", "cube_y"):
+        value = getattr(args, name)
+        if value is not None and not np.isfinite(value):
+            parser.error(f"--{name} должен быть конечным числом")
+    return args
 
 
 # Порог по z-координате куба: если в течение эпизода куб поднялся выше,

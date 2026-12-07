@@ -26,7 +26,7 @@
 
 ```bash
 # Обучение; результаты сохраняются в logs/my_run/
-python3 train.py --exp_name my_run --num_envs 4096 --max_iters 1001
+python3 train.py --exp_name my_run --max_iters 1001
 
 # Просмотр обученной политики через noVNC
 python3 inference.py --checkpoint logs/my_run/model_1000.pt
@@ -35,6 +35,10 @@ python3 inference.py --checkpoint logs/my_run/model_1000.pt
 python3 inference.py --checkpoint logs/my_run/model_1000.pt \
   --episodes 10 --obs_noise 0.05 --record logs/my_run/noise.mp4
 ```
+
+Число параллельных сред выбирается автоматически: 4096 для CUDA и 64 для CPU/MPS. Его можно задать вручную флагом `--num_envs`.
+
+Тесты в контейнере запускаются командой `python3 -m pytest -q`; тест обучения выполняет короткий тренировочный запуск и может занять время.
 
 Чекпоинты моделей не включены в репозиторий: для инференса сначала обучите модель или предоставьте собственный файл `model_N.pt`. Положение куба при инференсе можно задать флагами `--cube_x` и `--cube_y`; без них используется положение, выбранное средой. Для остановки контейнера предусмотрен `./scripts/kill_container.sh`.
 

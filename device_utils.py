@@ -43,17 +43,17 @@ def default_torch_device(explicit: Optional[str] = None) -> str:
 
 def rslrl_brax_wrapper_jax_device_rank(torch_device: str) -> Optional[int]:
     """device_rank для RSLRLBraxWrapper: GPU rank при CUDA, None иначе."""
-    if "cuda" in torch_device:
-        return int(torch_device.split(":")[-1])
+    if torch_device == "cuda":
+        return 0
+    if torch_device.startswith("cuda:"):
+        return int(torch_device.split(":", 1)[1])
     return None
 
 
-def default_num_envs(explicit: Optional[int] = None) -> int:
+def default_num_envs(explicit: Optional[int] = None, device: Optional[str] = None) -> int:
     """Параллельные среды: 4096 на GPU, 64 на CPU/MPS."""
     if explicit is not None:
         return explicit
-    import torch
-
-    if torch.cuda.is_available():
-        return 4096
-    return 64
+    if device is None:
+        device = default_torch_device()
+    return 4096 if device == "cuda" or device.startswith("cuda:") else 64

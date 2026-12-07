@@ -46,7 +46,12 @@ def parse_args() -> argparse.Namespace:
                         help="Интервал сохранения чекпоинтов (default: 50)")
     parser.add_argument("--seed", type=int, default=1,
                         help="Random seed (default: 1)")
-    return parser.parse_args()
+    args = parser.parse_args()
+    for name in ("num_envs", "max_iters", "save_interval"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            parser.error(f"--{name} должен быть положительным числом")
+    return args
 
 
 def resolve_log_dir(args) -> str:
@@ -69,7 +74,7 @@ def main():
     args = parse_args()
 
     device = default_torch_device(args.device)
-    num_envs = default_num_envs(args.num_envs)
+    num_envs = default_num_envs(args.num_envs, device)
     device_rank = rslrl_brax_wrapper_jax_device_rank(device)
 
     log_dir = resolve_log_dir(args)
