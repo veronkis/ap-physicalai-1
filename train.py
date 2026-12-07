@@ -8,8 +8,10 @@
 
 import argparse
 import json
+import math
 import os
 import time
+from copy import deepcopy
 from datetime import datetime
 
 from device_utils import (
@@ -38,6 +40,11 @@ def parse_args() -> argparse.Namespace:
                         help="Число параллельных сред (по умолчанию: 4096 на CUDA, меньше на CPU/MPS)")
     parser.add_argument("--max_iters", type=int, default=1001,
                         help="Количество итераций обучения (default: 1001)")
+    parser.add_argument("--learning_rate", type=float, default=None,
+                        help="Начальная скорость обучения PPO")
+    parser.add_argument("--reward_scale", action="append", type=parse_reward_scale,
+                        default=[], metavar="КЛЮЧ=ВЕС",
+                        help="Вес компоненты награды среды. Можно указать несколько раз.")
     parser.add_argument("--device", type=str, default=None,
                         help="Устройство PyTorch (по умолчанию: лучший доступный cuda/mps/cpu)")
     parser.add_argument("--resume", type=str, default=None,
@@ -51,7 +58,26 @@ def parse_args() -> argparse.Namespace:
         value = getattr(args, name)
         if value is not None and value <= 0:
             parser.error(f"--{name} должен быть положительным числом")
+    if args.learning_rate is not None and (
+        not math.isfinite(args.learning_rate) or args.learning_rate <= 0
+    ):
+        parser.error("--learning_rate должен быть конечным положительным числом")
+    if len(dict(args.reward_scale)) != len(args.reward_scale):
+        parser.error("Каждую компоненту награды можно указать только один раз")
     return args
+
+
+def parse_reward_scale(value: str) -> tuple[str, float]:
+    name, separator, raw_weight = value.partition("=")
+    if not name or not separator:
+        raise argparse.ArgumentTypeError("ожидается КЛЮЧ=ВЕС")
+    try:
+        weight = float(raw_weight)
+    except ValueError:
+        raise argparse.ArgumentTypeError("вес должен быть числом") from None
+    if not math.isfinite(weight):
+        raise argparse.ArgumentTypeError("вес должен быть конечным числом")
+    return name, weight
 
 
 def resolve_log_dir(args) -> str:
@@ -77,6 +103,20 @@ def main():
     num_envs = default_num_envs(args.num_envs, device)
     device_rank = rslrl_brax_wrapper_jax_device_rank(device)
 
+    env_cfg = registry.get_default_config(ENV_NAME)
+    scales = env_cfg.reward_config.scales
+    reward_overrides = dict(args.reward_scale)
+    unknown_scales = reward_overrides.keys() - scales.keys()
+    if unknown_scales:
+        raise SystemExit(
+            f"Неизвестные компоненты награды: {', '.join(sorted(unknown_scales))}. "
+            f"Доступные ключи: {', '.join(sorted(scales.keys()))}."
+        )
+    for name, weight in reward_overrides.items():
+        scales[name] = weight
+    apply_mjx_overrides_to_playground_cfg(env_cfg)
+    raw_env = registry.load(ENV_NAME, config=env_cfg)
+
     log_dir = resolve_log_dir(args)
 
     print(f"Среда:            {ENV_NAME}")
@@ -85,10 +125,6 @@ def main():
     print(f"Итерации:         {args.max_iters}")
     print(f"Лог/чекпоинты:    {log_dir}")
     print()
-
-    env_cfg = registry.get_default_config(ENV_NAME)
-    apply_mjx_overrides_to_playground_cfg(env_cfg)
-    raw_env = registry.load(ENV_NAME, config=env_cfg)
 
     brax_env = wrapper_torch.RSLRLBraxWrapper(
         raw_env,
@@ -106,18 +142,32 @@ def main():
     cfg_dict["seed"] = args.seed
     cfg_dict["max_iterations"] = args.max_iters
     cfg_dict["save_interval"] = args.save_interval
+    if args.learning_rate is not None:
+        cfg_dict["algorithm"]["learning_rate"] = args.learning_rate
+    run_settings = {
+        "environment": ENV_NAME,
+        "device": device,
+        "num_envs": num_envs,
+        "resume_checkpoint": args.resume,
+        "reward_scales": dict(scales.items()),
+    }
 
-    # Сохраняем конфиг до создания runner'а (construct_algorithm делает pop на actor/critic)
-    config_path = os.path.join(log_dir, "config.json")
-    with open(config_path, "w") as f:
-        json.dump(cfg_dict, f, indent=2, default=str)
-    print(f"Конфиг сохранён: {config_path}")
-
-    runner = OnPolicyRunner(brax_env, cfg_dict, log_dir, device=device)
+    runner = OnPolicyRunner(brax_env, deepcopy(cfg_dict), log_dir, device=device)
 
     if args.resume:
         print(f"Загрузка чекпоинта: {args.resume}")
         runner.load(args.resume, map_location=device)
+        if args.learning_rate is not None:
+            runner.alg.learning_rate = args.learning_rate
+            for group in runner.alg.optimizer.param_groups:
+                group["lr"] = args.learning_rate
+
+    config_path = os.path.join(log_dir, "config.json")
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(cfg_dict, f, indent=2, default=str)
+    with open(os.path.join(log_dir, "run_settings.json"), "w", encoding="utf-8") as f:
+        json.dump(run_settings, f, indent=2)
+    print(f"Конфиг сохранён: {config_path}")
 
     print("=" * 60)
     print("  Начинаю обучение...")
