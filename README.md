@@ -21,9 +21,9 @@
 ```bash
 python3 panda_teleop.py
 python3 train.py --exp_name lr2_baseline
-python3 train.py --exp_name lr2_envs_2048 --num_envs 2048
+python3 train.py --exp_name lr2_trial --num_envs 2048 --max_iters 500
+python3 train.py --exp_name lr2_gripper --reward_scale gripper_box=8
 python3 train.py --exp_name lr2_box_strong --reward_scale box_target=40
-python3 train.py --exp_name lr2_qpos_strong --reward_scale robot_target_qpos=30
 python3 train.py --exp_name lr2_box_zero --reward_scale box_target=0
 ```
 
@@ -42,7 +42,9 @@ python3 train.py --exp_name lr2_box_zero --reward_scale box_target=0
 
 ## Проверка обученной политики
 
-Команды ниже используют один и тот же чекпоинт. Укажите его фактический путь.
+Для примера используется модель, обученная в запуске `lr2_baseline`.
+Чтобы повторить проверку чекпоинта из ЛР1, укажите путь
+`logs/my_first_run/model_1000.pt` к своему файлу. Чекпоинты хранятся локально.
 
 ```bash
 CHECKPOINT=logs/lr2_baseline/model_1000.pt
@@ -51,9 +53,24 @@ python3 inference.py --checkpoint "$CHECKPOINT" --episodes 10 --cube_x 0.44 --cu
 python3 inference.py --checkpoint "$CHECKPOINT" --episodes 10 --obs_noise 0.024 --record logs/lr2_baseline/noise.mp4
 ```
 
-В консоли `inference.py` показатель захвата соответствует подъёму куба выше
-0,20 м, а `success rate` — расстоянию до цели менее 0,05 м в конце эпизода.
-Средняя награда при проверке рассчитывается с весами среды по умолчанию.
+Для каждой проверки используйте один и тот же чекпоинт и базовые аргументы
+`--episodes 10`. Начальное значение генератора по умолчанию равно `42`.
+
+| Проверка | Аргументы инференса |
+| --- | --- |
+| Номинальные условия | По умолчанию |
+| Смещение, попытка 1 | `--cube_x 0.20 --cube_y 0.10` |
+| Смещение, попытка 2 | `--cube_x 0.35 --cube_y 0.18` |
+| Смещение, попытка 3 | `--cube_x 0.50 --cube_y 0.26` |
+| Смещение, итог | `--cube_x 0.44 --cube_y 0.22` |
+| Шум, попытка 1 | `--obs_noise 0.06` |
+| Шум, попытка 2 | `--obs_noise 0.035` |
+| Шум, итог | `--obs_noise 0.024` |
+
+Скрипт `inference.py` выводит число эпизодов, в которых высота куба превысила
+0,20 м. Показатель `success rate` учитывает эпизоды, где расстояние от куба
+до цели в конце меньше 0,05 м. Средняя награда при инференсе рассчитывается
+с весами среды по умолчанию и выводится отдельно от метрик обучения.
 
 ## Проверка кода
 
